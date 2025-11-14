@@ -1,0 +1,300 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = []
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---- Enumerations ---- //
+
+enum FeedbackCategory {
+  SUGGESTION @map("suggestion")
+  PROBLEM    @map("problem")
+  QUESTION   @map("question")
+}
+
+enum InvitationStatus {
+  PENDING  @map("pending")
+  ACCEPTED @map("accepted")
+  REVOKED  @map("revoked")
+}
+
+enum Role {
+  MEMBER @map("member")
+  ADMIN  @map("admin")
+}
+
+enum WebhookTrigger {
+  CONTACT_CREATED @map("contactCreated")
+  CONTACT_UPDATED @map("contactUpdated")
+  CONTACT_DELETED @map("contactDeleted")
+}
+
+// ---- Models ---- //
+
+model Account {
+  id                String   @id(map: "PK_Account") @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?  @db.Text
+  access_token      String?  @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?  @db.Text
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId], map: "IX_Account_userId")
+}
+
+model AuthenticatorApp {
+  id            String   @id(map: "PK_AuthenticatorApp") @default(uuid()) @db.Uuid
+  userId        String   @unique @db.Uuid
+  accountName   String   @db.VarChar(255)
+  issuer        String   @db.VarChar(255)
+  secret        String   @db.VarChar(255)
+  recoveryCodes String   @db.VarChar(1024)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId], map: "IX_AuthenticatorApp_userId")
+}
+
+model ChangeEmailRequest {
+  id        String   @id(map: "PK_ChangeEmailRequest") @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  email     String
+  expires   DateTime
+  valid     Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId], map: "IX_ChangeEmailRequest_userId")
+}
+
+model Feedback {
+  id             String           @id(map: "PK_Feedback") @default(uuid()) @db.Uuid
+  spaceId String           @db.Uuid
+  userId         String?          @db.Uuid
+  category       FeedbackCategory @default(SUGGESTION)
+  message        String           @db.VarChar(4000)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  space   Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user           User?            @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([spaceId], map: "IX_Feedback_spaceId")
+  @@index([userId], map: "IX_Feedback_userId")
+}
+
+model Invitation {
+  id             String           @id(map: "PK_Invitation") @default(uuid()) @db.Uuid
+  spaceId String           @db.Uuid
+  token          String           @default(uuid()) @db.Uuid
+  email          String           @db.VarChar(255)
+  role           Role             @default(MEMBER)
+  status         InvitationStatus @default(PENDING)
+  lastSentAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  space   Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([spaceId], map: "IX_Invitation_spaceId")
+  @@index([token], map: "IX_Invitation_token")
+}
+
+model Membership {
+  id             String       @id(map: "PK_Membership") @default(uuid()) @db.Uuid
+  spaceId String       @db.Uuid
+  userId         String       @db.Uuid
+  role           Role         @default(MEMBER)
+  isOwner        Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  space   Space @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([spaceId, userId])
+}
+
+model Order {
+  id             String       @id(map: "PK_Order") @db.Text
+  spaceId String       @db.Uuid
+  status         String       @db.VarChar(64)
+  provider       String       @db.VarChar(32)
+  totalAmount    Decimal      @default(0)
+  currency       String       @db.VarChar(3)
+  items          OrderItem[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  space   Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId], map: "IX_Order_spaceId")
+}
+
+model OrderItem {
+  id          String  @id(map: "PK_OrderItem") @db.Text
+  orderId     String  @db.Text
+  quantity    Int
+  productId   String
+  variantId   String
+  priceAmount Float?
+  type        String?
+  model       String?
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId], map: "IX_OrderItem_orderId")
+}
+    
+model Space {
+  id                String         @id(map: "PK_Space") @default(uuid()) @db.Uuid
+  slug              String         @unique @db.VarChar(255)
+  logo              String?        @db.VarChar(2048)
+  name              String         @db.VarChar(255)
+  billingCustomerId String?
+  billingEmail      String?        @db.VarChar(255)
+  billingLine1      String?        @db.VarChar(255)
+  billingLine2      String?        @db.VarChar(255)
+  billingCountry    String?        @db.VarChar(3)
+  billingPostalCode String?        @db.VarChar(16)
+  billingCity       String?        @db.VarChar(255)
+  billingState      String?        @db.VarChar(255)
+  feedback          Feedback[]
+  invitations       Invitation[]
+  memberships       Membership[]
+  orders            Order[]
+  subscriptions     Subscription[]
+  webhooks          Webhook[]
+
+  @@index([billingCustomerId], map: "IX_Space_billingCustomerId")
+}
+
+model SpaceLogo {
+  id             String  @id(map: "PK_SpaceLogo") @default(uuid()) @db.Uuid
+  spaceId String  @db.Uuid
+  data           Bytes?
+  contentType    String? @db.VarChar(255)
+  hash           String? @db.VarChar(64)
+
+  @@index([spaceId], map: "IX_SpaceLogo_spaceId")
+}
+
+model ResetPasswordRequest {
+  id        String   @id(map: "PK_ResetPasswordRequest") @default(uuid()) @db.Uuid
+  email     String
+  expires   DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email], map: "IX_ResetPasswordRequest_email")
+}
+
+model Session {
+  id           String   @id(map: "PK_Session") @default(uuid()) @db.Uuid
+  sessionToken String   @unique
+  userId       String   @db.Uuid
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId], map: "IX_Session_userId")
+}
+
+model Subscription {
+  id                String             @id(map: "PK_Subscription") @db.Text
+  spaceId    String             @db.Uuid
+  status            String             @db.VarChar(64)
+  active            Boolean            @default(false)
+  provider          String             @db.VarChar(32)
+  cancelAtPeriodEnd Boolean            @default(false)
+  currency          String             @db.VarChar(3)
+  periodStartsAt    DateTime           @db.Timestamptz(6)
+  periodEndsAt      DateTime           @db.Timestamptz(6)
+  trialStartsAt     DateTime?          @db.Timestamptz(6)
+  trialEndsAt       DateTime?          @db.Timestamptz(6)
+  items             SubscriptionItem[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  space      Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId], map: "IX_Subscription_spaceId")
+}
+
+model SubscriptionItem {
+  id             String       @id(map: "PK_SubscriptionItem") @db.Text
+  subscriptionId String       @db.Text
+  quantity       Int
+  productId      String
+  variantId      String
+  priceAmount    Float?
+  interval       String
+  intervalCount  Int
+  type           String?
+  model          String?
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId], map: "IX_SubscriptionItem_subscriptionId")
+}
+
+model User {
+  id                           String               @id(map: "PK_User") @default(uuid()) @db.Uuid
+  image                        String?              @db.VarChar(2048)
+  name                         String               @db.VarChar(64)
+  email                        String?              @unique
+  emailVerified                DateTime?
+  password                     String?              @db.VarChar(60)
+  lastLogin                    DateTime?
+  phone                        String?              @db.VarChar(32)
+  locale                       String               @default("en-US") @db.VarChar(8)
+  completedOnboarding          Boolean              @default(false)
+  createdAt                    DateTime             @default(now())
+  updatedAt                    DateTime             @updatedAt
+  accounts                     Account[]
+  authenticatorApp             AuthenticatorApp?
+  changeEmailRequests          ChangeEmailRequest[]
+  feedback                     Feedback[]
+  memberships                  Membership[]
+  sessions                     Session[]
+}
+
+model UserImage {
+  id          String  @id(map: "PK_UserImage") @default(uuid()) @db.Uuid
+  userId      String  @db.Uuid
+  data        Bytes?
+  contentType String? @db.VarChar(255)
+  hash        String? @db.VarChar(64)
+
+  @@index([userId], map: "IX_UserImage_userId")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Webhook {
+  id             String           @id(map: "PK_Webhook") @default(uuid()) @db.Uuid
+  spaceId String           @db.Uuid
+  url            String           @db.VarChar(2000)
+  triggers       WebhookTrigger[]
+  secret         String?          @db.VarChar(1024)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  space   Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId], map: "IX_Webhook_spaceId")
+}
